@@ -1,0 +1,51 @@
+EPG STUDIO V3 | PROYECTO DE TELEVISION DIGITAL INTERACTIVA
+========================================================
+Aplicación académica Ginga-NCL / NCLua, orientada a ISDB-Tb.
+4 canales ficticios, 24 registros de programación, 2 franjas horarias.
+4 clips MP4 originales, sin audio, 640 x 360, H.264, 10 s cada uno.
+Cada servicio tiene un clip representativo (no 24 vídeos ni señal en vivo).
+
+INSTALACIÓN
+1. Extraer los archivos. Conservar el proyecto anterior como respaldo.
+2. En GitHub, Add file > Upload files. Subir main.ncl, guia.lua,
+   canal1.mp4, canal2.mp4, canal3.mp4, canal4.mp4 y prueba_video.ncl
+   a la raíz de la rama main. Confirmar Commit changes.
+3. Abrir:
+   https://ginga.org.br/gingaf/playground/?app=https://raw.githubusercontent.com/Alex6x/GUIA-INTERACTIVA-GINGA/main/main.ncl
+   Si se muestra una versión antigua, Ctrl+F5. Si persiste, usar el SHA del nuevo commit en lugar de main en la URL.
+4. Dar foco al panel de reproducción y usar el teclado.
+
+TECLAS
+Flechas: navegación en EPG; en TV, arriba/abajo cambian de canal.
+OK / ENTER: solicitar vídeo del canal, o repetirlo.
+R / RED: detener vídeo y regresar a EPG.
+G / GREEN: ficha de información. Y / YELLOW: inicio. B / BLUE: ayuda.
+1-4: seleccionar canal o cambiar canal en modo TV.
+5 / 6: mañana / tarde.
+El mando dibujado refleja el teclado; no se ha verificado entrada por ratón.
+
+ARQUITECTURA
+main.ncl declara medios, regiones, foco, cuatro anclas y enlaces de
+inicio y fin. guia.lua mantiene la selección, pinta el canvas y emite
+los eventos de presentación NCLua (event.post). Los enlaces activan
+los medios video1...video4. Los vídeos tienen una región superior
+al canvas para preservar el panel lateral de control.
+
+PRUEBAS
+Validado fuera de Ginga: XML bien formado, recursos presentes, 8 enlaces,
+12 pulsaciones sintéticas con canvas/event simulados y 3 tamaños de pantalla.
+Los cuatro vídeos se verificaron con ffprobe. Esto no acredita ejecución real
+ni conformidad completa con el estándar. Pendiente en Ginga Playground:
+- flechas, teclas de colores, contador y mando visual completos;
+- OK inicia el MP4 visible; R retorna y detiene; 1-4 cambian de vídeo.
+Si el modo TV abre sin vídeo, ejecutar prueba_video.ncl en Playground:
+https://ginga.org.br/gingaf/playground/?app=https://raw.githubusercontent.com/Alex6x/GUIA-INTERACTIVA-GINGA/main/prueba_video.ncl
+Si se reproduce, investigar enlaces/event.post; si no, revisar carga MP4 o reproductor.
+En Windows, gingaf 0.2.0 instalado desde ginga-code no entregó teclas en la prueba del usuario.
+No se ha demostrado cuál fue la causa exacta. Usar el reproductor web ya validado.
+
+REFERENCIAS TÉCNICAS
+https://github.com/ginga-org-br/gingaf
+https://github.com/ginga-org-br/gingaf/blob/main/examples/lua_canvas.lua
+https://github.com/ginga-org-br/gingaf/blob/main/examples/video.ncl
+https://github.com/ginga-org-br/gingaf/blob/main/CHANGELOG.md

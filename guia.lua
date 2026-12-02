@@ -1,5 +1,4 @@
--- EPG / Television digital interactiva - Ginga NCLua
--- Version 2.0 | Programacion de demostracion (no datos de una emisora).
+-- EPG Studio v3 | NCLua | catalogo de demostracion
 local event = event or require('event')
 local canales = {
     {'01','Noticias','INFORMACION'}, {'02','Deportes','DEPORTES'},
@@ -19,165 +18,133 @@ local bloques = {
         {{'Series','Ficcion','Seleccion de historias de ficcion televisiva.'}, {'Concierto','Musica','Presentaciones y espectaculos musicales.'}, {'Magazine','Variedades','Conversaciones, cultura y entretenimiento.'}}
     }}
 }
-local fila,columna,bloque = 1,1,1
-local modo,ultima,accion,activa = 'GUIA','INICIO','Navegacion preparada',''
-local eventos = 0
-local C={bg={10,18,31},head={15,27,43},panel={18,32,49},cell={25,43,62},alt={21,37,55},line={49,70,91},white={239,247,252},muted={159,182,203},accent={74,218,227},selected={16,91,111},green={54,211,153},red={230,73,86},yellow={246,192,62},blue={64,137,242},dark={10,20,34}}
-local W,H,sx,sy,fs=1280,720,1,1,1
-local function n(v) return math.floor(v+0.5) end
+local row,col,block=1,1,1
+local mode,last,active,count='GUIDE','INICIO','',0
+local status='Seleccione un programa'
+local C={bg={10,18,29},panel={19,32,46},cell={25,43,59},line={51,72,88},white={243,249,251},muted={155,180,197},accent={54,221,208},sel={16,86,94},red={190,55,67},green={27,145,100},yellow={170,122,26},blue={49,94,187}}
+local sx,sy,fs=1,1,1
+local function px(v) return math.floor(v+0.5) end
 local function color(c) canvas:attrColor(c[1],c[2],c[3],255) end
-local function rect(x,y,w,h,c)
-    color(c); canvas:drawRect('fill',n(x*sx),n(y*sy),math.max(1,n(w*sx)),math.max(1,n(h*sy)))
-end
-local function box(x,y,w,h,c,b)
-    rect(x,y,w,h,b or C.line); rect(x+1.5,y+1.5,w-3,h-3,c)
-end
+local function rect(x,y,w,h,c) color(c); canvas:drawRect('fill',px(x*sx),px(y*sy),px(w*sx),px(h*sy)) end
+local function box(x,y,w,h,c,b) rect(x,y,w,h,b or C.line); rect(x+2,y+2,w-4,h-4,c) end
 local function text(x,y,w,h,t,size,c,align,bold)
-    color(c or C.white)
-    local f=math.max(8,n(size*fs))
-    canvas:attrFont('default',f,'normal',bold and 'bold' or 'normal')
-    local xx,yy,ww,hh=n(x*sx),n(y*sy),math.max(1,n(w*sx)),math.max(1,n(h*sy))
-    local ok=pcall(function() canvas:drawTextRect(t,xx,yy,ww,hh,align or 'left','center') end)
-    if not ok then canvas:drawText(xx,yy,t) end
+ color(c or C.white); canvas:attrFont('default',math.max(8,px(size*fs)),'normal',bold and 'bold' or 'normal')
+ canvas:drawTextRect(t,px(x*sx),px(y*sy),px(w*sx),px(h*sy),align or 'left','center')
 end
-local function pill(x,y,w,h,t,active)
-    box(x,y,w,h,active and C.selected or C.alt,active and C.accent or C.line)
-    text(x+3,y,w-6,h,t,15,active and C.white or C.muted,'center',active)
+local function btn(x,y,w,h,t,k,c)
+ local selected=active==k
+ box(x,y,w,h,selected and C.sel or (c or C.cell),selected and C.accent or C.line)
+ if t~='' then text(x+3,y,w-6,h,t,19,C.white,'center',true) end
 end
-local function button(x,y,w,h,label,key,base)
-    local on=activa==key
-    box(x,y,w,h,on and C.selected or (base or C.cell),on and C.accent or C.line)
-    text(x+1,y,w-2,h,label,18,C.white,'center',true)
+local function arrow(x,y,d)
+ btn(x,y,72,49,'',d)
+ local cx,cy=x+36,y+24
+ for i=0,7 do
+  if d=='UP' then rect(cx-i,cy-7+i,2*i+2,2,C.white)
+  elseif d=='DOWN' then rect(cx-i,cy+7-i,2*i+2,2,C.white)
+  elseif d=='LEFT' then rect(cx-7+i,cy-i,2,2*i+2,C.white)
+  else rect(cx+7-i,cy-i,2,2*i+2,C.white) end
+ end
 end
-local function arrow(x,y,w,h,dir)
-    button(x,y,w,h,'',dir)
-    local cx,cy=x+w/2,y+h/2
-    -- Flechas dibujadas con rectangulos: sin dependencia de fuentes Unicode.
-    local col=C.white
-    for i=0,5 do
-        if dir=='UP' then rect(cx-i,cy-6+i,2*i+2,2,col)
-        elseif dir=='DOWN' then rect(cx-i,cy+6-i,2*i+2,2,col)
-        elseif dir=='LEFT' then rect(cx-6+i,cy-i,2,2*i+2,col)
-        elseif dir=='RIGHT' then rect(cx+6-i,cy-i,2,2*i+2,col) end
-    end
-    if dir=='UP' or dir=='DOWN' then rect(cx-1,cy-1,3,8,col) else rect(cx-1,cy-1,8,3,col) end
-end
-local function wrap(t,limit)
-    local lines,line={},''
-    for word in t:gmatch('%S+') do
-        if #line>0 and #line+1+#word>limit then lines[#lines+1]=line; line=word
-        else line=line=='' and word or line..' '..word end
-    end
-    if #line>0 then lines[#lines+1]=line end
-    return lines
+local function remote()
+ box(966,102,288,534,C.panel)
+ text(980,114,260,29,'MANDO REMOTO',21,C.white,'center',true)
+ text(980,145,260,22,'Teclado / control visual',14,C.muted,'center')
+ arrow(1074,185,'UP'); arrow(997,240,'LEFT'); btn(1074,240,72,49,'OK','OK',C.sel); arrow(1151,240,'RIGHT'); arrow(1074,295,'DOWN')
+ text(980,356,260,22,'FUNCIONES',14,C.muted,'center',true)
+ btn(983,385,60,35,'R','RED',C.red); btn(1046,385,60,35,'G','GREEN',C.green); btn(1109,385,60,35,'Y','YELLOW',C.yellow); btn(1172,385,60,35,'B','BLUE',C.blue)
+ text(983,420,60,20,'Guia',13,C.muted,'center'); text(1046,420,60,20,'Info',13,C.muted,'center'); text(1109,420,60,20,'Inicio',13,C.muted,'center'); text(1172,420,60,20,'Ayuda',13,C.muted,'center')
+ text(980,456,260,21,'CANALES / ACCESO DIRECTO',14,C.muted,'center',true)
+ for i=1,4 do btn(983+(i-1)*63,483,60,36,tostring(i),'CH'..i) end
+ btn(983,538,123,36,'5 AM','AM'); btn(1110,538,122,36,'6 PM','PM')
+ text(980,591,260,26,'ENTER = VER CANAL',15,C.accent,'center',true)
 end
 local function draw()
-    local aw,ah=canvas:attrSize()
-    W=(type(aw)=='number' and aw>0) and aw or 1280
-    H=(type(ah)=='number' and ah>0) and ah or 720
-    sx,sy=W/1280,H/720; fs=math.min(sx,sy)
-    canvas:clear()
-    rect(0,0,1280,720,C.bg)
-    -- Encabezado
-    rect(0,0,1280,91,C.head); rect(0,89,1280,2,C.line)
-    box(26,23,52,45,C.selected,C.accent); rect(36,33,32,21,C.dark); rect(47,56,10,3,C.accent)
-    text(92,16,670,35,'TV DIGITAL  /  EPG',29,C.white,'left',true)
-    text(94,54,675,24,'GUIA ELECTRONICA DE PROGRAMACION',16,C.accent,'left')
-    pill(944,23,134,35,'ISDB-Tb',false); pill(1090,23,164,35,'MODO DEMO',true)
-    -- Franja de navegacion
-    text(28,105,365,32,'PROGRAMACION',21,C.white,'left',true)
-    pill(404,106,137,32,'5  MANANA',bloque==1); pill(550,106,137,32,'6  TARDE',bloque==2)
-    text(700,106,233,32,'4 CANALES  /  24 PROGRAMAS',13,C.muted,'right')
-    local b=bloques[bloque]
-    local gx,gy,cw,pw,rh,gap=28,190,190,228,56,6
-    text(gx,151,cw,30,'CANAL / SERVICIO',15,C.muted,'left',true)
-    for j=1,3 do
-        local x=gx+cw+gap+(j-1)*(pw+gap)
-        text(x+8,151,pw-16,30,b.horas[j]..' - '..b.fin[j],16,C.muted,'center',true)
-    end
-    for i=1,4 do
-        local y=gy+(i-1)*(rh+gap)
-        rect(gx,y,cw,rh,C.alt)
-        rect(gx,y,4,rh,fila==i and C.accent or C.line)
-        text(gx+10,y+4,35,rh-8,canales[i][1],19,C.accent,'center',true)
-        text(gx+51,y+3,cw-58,rh-6,canales[i][2],19,C.white,'left',true)
-        for j=1,3 do
-            local x=gx+cw+gap+(j-1)*(pw+gap)
-            local sel=i==fila and j==columna
-            if sel then box(x,y,pw,rh,C.selected,C.accent); rect(x,y,4,rh,C.accent)
-            else rect(x,y,pw,rh,C.cell) end
-            text(x+12,y+4,pw-24,27,b.datos[i][j][1],20,C.white,'left',sel)
-            text(x+12,y+31,pw-24,18,b.datos[i][j][2],13,sel and C.white or C.muted)
-        end
-    end
-    -- Panel de detalle
-    local p=b.datos[fila][columna]
-    box(28,450,892,180,C.panel,C.line); rect(28,450,4,180,C.accent)
-    if modo=='AYUDA' then
-        text(45,462,845,26,'AYUDA DE NAVEGACION',23,C.accent,'left',true)
-        text(45,497,845,24,'Flechas: mover seleccion   |   ENTER / G: ver informacion',18,C.white)
-        text(45,524,845,24,'R: volver   |   Y: inicio   |   B: ayuda   |   5 / 6: franja',18,C.white)
-        text(45,551,845,24,'1 - 4: seleccionar canal. Mando visual sincronizado con teclado.',16,C.muted)
-    else
-        text(45,462,690,32,p[1],27,C.accent,'left',true)
-        pill(748,464,154,29,p[2],false)
-        text(45,502,845,24,'CANAL '..canales[fila][1]..' / '..canales[fila][2]..'    |    '..b.horas[columna]..' - '..b.fin[columna]..'    |    60 MIN',16,C.muted)
-        local msg=modo=='DETALLE' and p[3] or 'Pulsa OK / ENTER o G para consultar la sinopsis del programa.'
-        local lines=wrap(msg,83)
-        for i,line in ipairs(lines) do text(45,534+(i-1)*22,845,23,line,18,C.white) end
-    end
-    rect(45,587,858,1,C.line)
-    text(45,596,855,22,'ESTADO: '..accion,15,C.green,'left',true)
-    -- Mando virtual: representa y resalta las teclas realmente recibidas.
-    box(944,103,310,527,C.panel,C.line)
-    text(963,115,272,27,'MANDO REMOTO',21,C.white,'center',true)
-    text(963,144,272,21,'Control mediante teclado',14,C.muted,'center')
-    rect(965,174,268,1,C.line)
-    local bx,by,bw,bh=1059,192,80,52
-    arrow(bx,by,bw,bh,'UP'); arrow(bx-84,by+56,bw,bh,'LEFT')
-    button(bx,by+56,bw,bh,'OK','OK',C.selected); arrow(bx+84,by+56,bw,bh,'RIGHT')
-    arrow(bx,by+112,bw,bh,'DOWN')
-    text(967,362,264,20,'TECLAS DE FUNCION',13,C.muted,'center',true)
-    local colors={C.red,C.green,C.yellow,C.blue}
-    local keys={'RED','GREEN','YELLOW','BLUE'}; local labels={'R','G','Y','B'}
-    local names={'Volver','Info','Inicio','Ayuda'}
-    for i=1,4 do
-        local x=966+(i-1)*68
-        button(x,389,62,35,labels[i],keys[i],colors[i])
-        text(x,426,62,21,names[i],13,C.muted,'center')
-    end
-    text(966,458,265,22,'ACCESO DIRECTO A CANALES',13,C.muted,'center',true)
-    for i=1,4 do button(966+(i-1)*68,483,62,34,tostring(i),'CH'..i) end
-    button(966,534,129,35,'5  AM','AM'); button(1102,534,129,35,'6  PM','PM')
-    text(963,583,272,28,'OK = ENTER',15,C.accent,'center',true)
-    -- Telemetria inferior
-    rect(0,650,1280,70,C.head); rect(0,650,1280,1,C.line)
-    rect(28,672,9,9,C.green)
-    text(45,661,395,30,'NCLua  /  ULTIMA TECLA: '..ultima,15,C.white,'left',true)
-    text(460,661,300,30,'EVENTOS RECIBIDOS: '..eventos,15,C.accent,'center',true)
-    text(790,661,462,30,'CANAL '..canales[fila][1]..'  |  POS '..fila..':'..columna..'  |  '..b.nombre,15,C.muted,'right')
-    canvas:flush()
+ local w,h=canvas:attrSize(); if not w or w<=0 then w=1280 end; if not h or h<=0 then h=720 end
+ sx=w/1280; sy=h/720; fs=math.min(sx,sy)
+ canvas:clear(); rect(0,0,1280,720,C.bg)
+ rect(0,0,1280,88,C.panel); rect(0,86,1280,2,C.accent)
+ text(26,14,720,35,'EPG STUDIO  /  TV DIGITAL',30,C.white,'left',true)
+ text(28,50,900,24,'GINGA-NCL    /    TELEVISION INTERACTIVA',15,C.accent)
+ box(1030,21,224,40,C.cell); text(1030,21,224,40,'ISDB-Tb  |  DEMO',17,C.white,'center',true)
+ local b=bloques[block]; local p=b.datos[row][col]
+ -- Always draw the controls before optional programme information.
+ remote()
+ rect(0,650,1280,70,C.panel); rect(0,650,1280,1,C.line)
+ text(28,659,525,40,'EVENTO: '..last,16,C.accent,'left',true)
+ text(550,659,265,40,'PULSACIONES: '..count,16,C.white,'center',true)
+ text(826,659,425,40,'CANAL '..canales[row][1]..'  |  '..mode,16,C.muted,'right')
+ if mode=='TV' then
+  text(28,101,905,30,'CANAL '..canales[row][1]..' / '..canales[row][2],23,C.white,'left',true)
+  -- Region reserved for MP4 media declared in NCL (zIndex 2).
+  box(28,142,912,420,C.panel,C.accent)
+  text(48,260,870,45,'CONTENIDO AUDIOVISUAL DE DEMOSTRACION',22,C.muted,'center',true)
+  text(48,312,870,28,'Si no aparece el video, pruebe prueba_video.ncl.',16,C.muted,'center')
+  text(28,570,912,28,'Clip del canal  |  EPG: '..p[1]..'  '..b.horas[col]..' - '..b.fin[col],21,C.accent,'left',true)
+  text(28,602,912,31,'R: volver a la guia   |   OK: repetir clip   |   1-4: cambiar canal',16,C.white)
+ else
+  text(28,103,405,30,'PROGRAMACION DEL DIA',23,C.white,'left',true)
+  btn(510,105,143,34,'5 MANANA','AM',block==1 and C.sel or C.cell)
+  btn(662,105,143,34,'6 TARDE','PM',block==2 and C.sel or C.cell)
+  text(810,105,130,34,'24 PROGRAMAS',13,C.muted,'right')
+  text(28,151,187,28,'SERVICIO',15,C.muted,'left',true)
+  for j=1,3 do text(222+(j-1)*242,151,236,28,b.horas[j]..' - '..b.fin[j],16,C.muted,'center',true) end
+  for i=1,4 do
+   local y=189+(i-1)*59
+   rect(28,y,186,53,C.panel); rect(28,y,4,53,row==i and C.accent or C.line)
+   text(40,y,36,53,canales[i][1],19,C.accent,'center',true); text(82,y,128,53,canales[i][2],18,C.white,'left',true)
+   for j=1,3 do
+    local x=222+(j-1)*242; local selected=i==row and j==col
+    if selected then box(x,y,236,53,C.sel,C.accent) else rect(x,y,236,53,C.cell) end
+    text(x+10,y+3,216,26,b.datos[i][j][1],19,C.white,'left',selected)
+    text(x+10,y+28,216,20,b.datos[i][j][2],13,C.muted)
+   end
+  end
+  box(28,438,912,198,C.panel); rect(28,438,4,198,C.accent)
+  if mode=='HELP' then
+   text(45,450,880,32,'AYUDA / CONTROLES',25,C.accent,'left',true)
+   text(45,490,880,27,'Flechas: navegar   |   OK: ver canal   |   G: sinopsis',18,C.white)
+   text(45,523,880,27,'R: volver   |   Y: inicio   |   B: ayuda   |   5/6: horario',18,C.white)
+  else
+   text(45,450,880,35,p[1],27,C.accent,'left',true)
+   text(45,487,880,27,'CANAL '..canales[row][1]..' / '..canales[row][2]..'  |  '..b.horas[col]..' - '..b.fin[col]..'  |  60 MIN',16,C.muted)
+   text(45,520,880,45,p[3],18,C.white)
+   text(45,565,880,25,mode=='INFO' and ('Categoria: '..p[2]..'  |  Programacion simulada') or 'OK: abrir canal   /   G: mas informacion',16,C.accent)
+  end
+  text(45,602,880,24,status,14,C.muted)
+ end
+ canvas:flush()
 end
-local aliases={CURSOR_UP='UP',UP='UP',CURSOR_DOWN='DOWN',DOWN='DOWN',CURSOR_LEFT='LEFT',LEFT='LEFT',CURSOR_RIGHT='RIGHT',RIGHT='RIGHT',ENTER='OK',OK='OK',RETURN='OK',RED='RED',R='RED',BACK='RED',BACKSPACE='RED',GREEN='GREEN',G='GREEN',YELLOW='YELLOW',Y='YELLOW',BLUE='BLUE',B='BLUE',['1']='CH1',['2']='CH2',['3']='CH3',['4']='CH4',['5']='AM',['6']='PM'}
-local function process(key)
-    ultima=key; eventos=eventos+1; activa=aliases[key] or ''
-    local a=activa
-    if a=='UP' or a=='DOWN' or a=='LEFT' or a=='RIGHT' then
-        if a=='UP' then fila=math.max(1,fila-1) elseif a=='DOWN' then fila=math.min(4,fila+1)
-        elseif a=='LEFT' then columna=math.max(1,columna-1) else columna=math.min(3,columna+1) end
-        modo='GUIA'; accion='Seleccion de programa'
-    elseif a=='OK' or a=='GREEN' then modo='DETALLE'; accion='Informacion consultada'
-    elseif a=='RED' then modo='GUIA'; accion='Regreso a la guia'
-    elseif a=='YELLOW' then fila,columna,bloque=1,1,1; modo='GUIA'; accion='Inicio restaurado'
-    elseif a=='BLUE' then modo='AYUDA'; accion='Ayuda abierta'
-    elseif a=='AM' or a=='PM' then bloque=a=='AM' and 1 or 2; columna=1; modo='GUIA'; accion='Franja actualizada'
-    elseif a:match('^CH[1-4]$') then fila=tonumber(a:sub(3)); modo='GUIA'; accion='Canal seleccionado'
-    else accion='Tecla recibida sin funcion asignada' end
-    draw()
+local alias={CURSOR_UP='UP',UP='UP',CURSOR_DOWN='DOWN',DOWN='DOWN',CURSOR_LEFT='LEFT',LEFT='LEFT',CURSOR_RIGHT='RIGHT',RIGHT='RIGHT',ENTER='OK',OK='OK',RETURN='OK',RED='RED',R='RED',BACK='RED',BACKSPACE='RED',ESCAPE='RED',GREEN='GREEN',G='GREEN',YELLOW='YELLOW',Y='YELLOW',BLUE='BLUE',B='BLUE',['1']='CH1',['2']='CH2',['3']='CH3',['4']='CH4',['5']='AM',['6']='PM'}
+local playing=0
+local function post(label,action)
+ -- NCLua standard outgoing presentation event. The receiver links are in main.ncl.
+ if event.post then
+  local ok=pcall(function() event.post('out',{class='ncl',type='presentation',action=action,label=label}) end)
+  if not ok then status='Motor: evento multimedia no disponible' end
+ else status='Motor: event.post no disponible' end
 end
-local function handler(e)
-    if e.class=='key' and e.type=='press' then process(string.upper(tostring(e.key)))
-    elseif e.class=='ncl' and e.type=='presentation' and e.action=='start' then draw() end
+local function stopvideo()
+ if playing~=0 then local old=playing; playing=0; post('watch'..old,'stop') end
 end
-event.register(handler)
+local function openvideo()
+ stopvideo(); mode='TV'; playing=row; status='Solicitud de reproduccion'; draw(); post('watch'..row,'start')
+end
+local function process(k)
+ last=k; count=count+1; active=alias[k] or ''; local a=active
+ if a=='OK' then openvideo(); return end
+ if a=='RED' then stopvideo(); mode='GUIDE'; status='Regreso a la guia'
+ elseif a=='YELLOW' then stopvideo(); row,col,block=1,1,1; mode='GUIDE'; status='Inicio restaurado'
+ elseif a=='GREEN' then stopvideo(); mode='INFO'; status='Informacion del programa'
+ elseif a=='BLUE' then stopvideo(); mode='HELP'; status='Ayuda de navegacion'
+ elseif a=='AM' or a=='PM' then stopvideo(); block=a=='AM' and 1 or 2; col=1; mode='GUIDE'; status='Franja actualizada'
+ elseif a=='CH1' or a=='CH2' or a=='CH3' or a=='CH4' then
+  row=tonumber(string.sub(a,3)); if mode=='TV' then openvideo(); return end; mode='GUIDE'; status='Canal seleccionado'
+ elseif a=='UP' or a=='DOWN' or a=='LEFT' or a=='RIGHT' then
+  local wasTV=mode=='TV'; if a=='UP' then row=math.max(1,row-1) elseif a=='DOWN' then row=math.min(4,row+1) elseif a=='LEFT' then col=math.max(1,col-1) else col=math.min(3,col+1) end
+  if wasTV then openvideo(); return end; mode='GUIDE'; status='Seleccion actualizada'
+ end
+ draw()
+end
+event.register(function(e) if e.class=='key' and e.type=='press' then process(string.upper(tostring(e.key))) end end)
 draw()
